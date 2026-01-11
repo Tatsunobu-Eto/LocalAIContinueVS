@@ -225,6 +225,22 @@ namespace LocalAIContinueVS
                 return false;
             }
         }
+        // 除外対象のフォルダ名
+        private static readonly HashSet<string> _ignoredFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "bin", "obj", ".git", ".vs", "node_modules", "packages", "dist", "build", "Properties"
+        };
+
+        // 除外対象の拡張子（バイナリや画像など）
+        private static readonly HashSet<string> _ignoredExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".exe", ".dll", ".pdb", ".bin", ".obj", ".lib", ".so", ".dylib",
+            ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".svg", ".tiff", ".webp",
+            ".zip", ".rar", ".7z", ".tar", ".gz",
+            ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+            ".suo", ".user", ".vssscc", ".vspscc", ".cache", ".sqlite", ".db"
+        };
+
         /// <summary>
         /// プロジェクト内のアイテム（ファイル、フォルダ、サブプロジェクト）を再帰的にスキャンし、
         /// 有効なファイルのリストを作成します。
@@ -239,6 +255,9 @@ namespace LocalAIContinueVS
 
             foreach (ProjectItem item in items)
             {
+                // ノイズとなるフォルダはスキップ
+                if (_ignoredFolders.Contains(item.Name)) continue;
+
                 // --- 1. ファイルとしての登録処理 ---
                 string filePath = null;
                 try
@@ -251,8 +270,9 @@ namespace LocalAIContinueVS
                 // 実ファイルが存在する場合のみリストに追加
                 if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
                 {
-                    // ユーザー要望により .cs ファイルのみを対象とする
-                    if (Path.GetExtension(filePath).Equals(".cs", StringComparison.OrdinalIgnoreCase))
+                    // 拡張子チェック（ブラックリスト方式）
+                    string ext = Path.GetExtension(filePath);
+                    if (!_ignoredExtensions.Contains(ext))
                     {
                         fileList.Add(item.Name);
                     }
