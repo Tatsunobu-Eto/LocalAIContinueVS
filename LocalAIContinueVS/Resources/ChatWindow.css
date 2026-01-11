@@ -304,7 +304,22 @@ code {
 #input-container {
     background-color: #252526;
     border-top: 1px solid #3e3e42;
-    position: relative; /* ★この1行を必ず追加してください！ */
+    position: relative;
+}
+
+#resize-handle {
+    height: 6px;
+    cursor: ns-resize;
+    background-color: transparent;
+    position: absolute;
+    top: -3px; /* 少しはみ出させて掴みやすくする */
+    left: 0;
+    width: 100%;
+    z-index: 2000;
+}
+
+#resize-handle:hover {
+    background-color: rgba(0, 122, 204, 0.5);
 }
 
 #stream-status {
@@ -332,10 +347,10 @@ textarea {
     border: 1px solid #3e3e42;
     border-radius: 4px;
     outline: none;
-    resize: vertical;
+    resize: none;
     height: 50px;
     min-height: 50px;
-    max-height: 400px;
+    max-height: 600px;
     font-family: inherit;
     font-size: 14px;
 }
@@ -386,6 +401,46 @@ tr:nth-child(even) {
 
 tr:hover {
     background-color: #333337;
+}
+
+/* チップUIのスタイル */
+#file-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 0 10px;
+}
+
+#file-chips:empty {
+    padding: 0;
+}
+
+.file-chip {
+    display: flex;
+    align-items: center;
+    background-color: #3e3e42;
+    color: #cccccc;
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-size: 0.85em;
+    border: 1px solid #555;
+    margin-top: 5px;
+}
+
+.file-chip span {
+    margin-right: 5px;
+}
+
+.file-chip .remove-btn {
+    cursor: pointer;
+    font-weight: bold;
+    color: #999;
+    margin-left: 4px;
+    line-height: 1;
+}
+
+.file-chip .remove-btn:hover {
+    color: #ff6b6b;
 }
 
 /* ★追加: 候補リストのスタイル */

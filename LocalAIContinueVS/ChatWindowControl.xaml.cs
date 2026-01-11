@@ -424,6 +424,10 @@ namespace LocalAIContinueVS
                 enrichedPrompt = $"<details><summary>Selected Code</summary>\n\n```\n{selectedCode}\n```\n</details>\n\n{enrichedPrompt}";
             }
 
+            // 展開されたコンテキスト（ファイル内容など）をチャット画面のユーザーメッセージに反映
+            string jsContent = JsonConvert.SerializeObject(enrichedPrompt);
+            ExecuteJs($"updateLastUserMessage({jsContent})");
+
             // ユーザーのメッセージを履歴に追加して保存（展開後の内容を保存することでUI上で折りたたみ表示させる）
             _chatHistory.Add(new ChatMessage { Role = "user", Content = enrichedPrompt });
             await SaveHistoryAsync();

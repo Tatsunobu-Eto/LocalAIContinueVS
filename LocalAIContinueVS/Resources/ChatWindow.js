@@ -244,16 +244,33 @@ function setUiState(isGenerating) {
  */
 function sendMessage() {
     const text = input.value.trim();
-    if (!text || isStreaming) return;
+    // ファイルもテキストもない場合は送信しない
+    if ((!text && selectedFiles.length === 0) || isStreaming) return;
 
     // ユーザーメッセージを表示
-    addMessage(text, 'user', false);
+    // addMessageにはテキストのみ表示し、ファイルコンテキストは後でC#からのコールバック(updateLastUserMessage)で反映される
+    let displayText = text;
+    if (!text && selectedFiles.length > 0) {
+        displayText = "(Context only)";
+    }
+    addMessage(displayText, 'user', false);
 
     input.value = '';
     setUiState(true);
     
+    // 送信データの構築
+    // 選択されたファイル(@filename)をテキストの先頭に結合して送信する
+    let payloadText = text;
+    if (selectedFiles.length > 0) {
+        const fileContext = selectedFiles.map(f => '@' + f).join(' ');
+        payloadText = fileContext + '\n' + text;
+    }
+
+    // 送信後はチップをクリア
+    clearFileChips();
+    
     // C#側に送信（モデル名とプロンプト）
-    window.chrome.webview.postMessage(currentModel + CMD_SEPARATOR + text);
+    window.chrome.webview.postMessage(currentModel + CMD_SEPARATOR + payloadText);
 }
 
 /**
@@ -492,7 +509,7 @@ function sendCopyToHost(text, btn) {
     
     // UIフィードバック
     const originalText = btn.innerText;
-    btn.innerText = 'Copied!';
+    btn.innerText = '✔'; // チェックマークに変更
     setTimeout(() => btn.innerText = originalText, 2000);
 }
 
@@ -598,9 +615,12 @@ function clearHistory() {
     window.chrome.webview.postMessage(CMD_CLEAR);
 }
 
-// --- オートコンプリート機能 ---
+// --- オートコンプリート & ファイルチップ機能 ---
 
 let allFiles = []; // C#から受け取った全ファイルリスト
+let selectedFiles = []; // 選択されたファイルのリスト
+let currentSuggestionIndex = -1; // 矢印キー操作用のインデックス
+
 const suggestionBox = document.getElementById('suggestion-box');
 const inputArea = document.getElementById('prompt');
 
@@ -624,7 +644,6 @@ inputArea.addEventListener('input', function (e) {
 
     if (lastAtPos !== -1) {
         // @以降のテキスト（検索クエリ）を取得
-        // 例: "Check @Use" -> query = "Use"
         const query = textBeforeCursor.substring(lastAtPos + 1);
 
         // スペースが含まれていたらキャンセル（次の単語に移ったとみなす）
@@ -639,10 +658,47 @@ inputArea.addEventListener('input', function (e) {
     }
 });
 
+// キーボード操作の監視
+inputArea.addEventListener('keydown', function(e) {
+    const suggestions = suggestionBox.querySelectorAll('.suggestion-item');
+    if (suggestionBox.style.display === 'block' && suggestions.length > 0) {
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            currentSuggestionIndex++;
+            if (currentSuggestionIndex >= suggestions.length) currentSuggestionIndex = 0;
+            updateActiveSuggestion(suggestions);
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            currentSuggestionIndex--;
+            if (currentSuggestionIndex < 0) currentSuggestionIndex = suggestions.length - 1;
+            updateActiveSuggestion(suggestions);
+        } else if (e.key === 'Enter') {
+            if (currentSuggestionIndex >= 0 && currentSuggestionIndex < suggestions.length) {
+                e.preventDefault();
+                suggestions[currentSuggestionIndex].click(); // clickイベント発火で選択処理
+            }
+        } else if (e.key === 'Escape') {
+            hideSuggestions();
+        }
+    }
+    // Enterのみ（候補選択中でない）の場合は checkEnter で送信される
+});
+
+function updateActiveSuggestion(suggestions) {
+    suggestions.forEach(el => el.classList.remove('active'));
+    if (currentSuggestionIndex >= 0 && currentSuggestionIndex < suggestions.length) {
+        suggestions[currentSuggestionIndex].classList.add('active');
+        // 選択項目が可視領域に入るようにスクロール
+        suggestions[currentSuggestionIndex].scrollIntoView({ block: 'nearest' });
+    }
+}
+
 /**
  * オートコンプリート候補の表示
  */
 function showSuggestions(query, atIndex) {
+    currentSuggestionIndex = -1; // リセット
+
     // フィルタリング（大文字小文字無視）
     const matches = allFiles.filter(f => f.toLowerCase().includes(query.toLowerCase()));
 
@@ -654,7 +710,7 @@ function showSuggestions(query, atIndex) {
     suggestionBox.innerHTML = '';
     suggestionBox.style.display = 'block';
 
-    // 全件表示 (スクロール対応済み)
+    // 全件表示
     matches.forEach(file => { 
         const div = document.createElement('div');
         div.className = 'suggestion-item';
@@ -670,15 +726,17 @@ function showSuggestions(query, atIndex) {
 
 /**
  * 候補選択時の処理
- * @filename 形式で挿入します。
  */
 function selectSuggestion(fileName, atIndex, queryLen) {
+    // テキストエリアから @... を削除
     const val = inputArea.value;
-    const before = val.substring(0, atIndex); // @の前まで
-    const after = val.substring(atIndex + 1 + queryLen); // 入力中のクエリの後ろ
-
-    // 挿入してフォーカスを戻す
-    inputArea.value = before + '@' + fileName + ' ' + after;
+    const before = val.substring(0, atIndex); 
+    const after = val.substring(atIndex + 1 + queryLen);
+    
+    inputArea.value = before + after;
+    
+    // チップ追加
+    addFileChip(fileName);
 
     hideSuggestions();
     inputArea.focus();
@@ -686,4 +744,82 @@ function selectSuggestion(fileName, atIndex, queryLen) {
 
 function hideSuggestions() {
     suggestionBox.style.display = 'none';
+}
+
+// --- チップUI機能 ---
+
+/**
+ * 選択されたファイルをチップとして表示
+ */
+function addFileChip(fileName) {
+    if (selectedFiles.includes(fileName)) return;
+    selectedFiles.push(fileName);
+    
+    const chip = document.createElement('div');
+    chip.className = 'file-chip';
+    chip.setAttribute('data-file', fileName);
+    
+    // 簡易アイコンとファイル名、削除ボタン
+    chip.innerHTML = `<span>📄 ${fileName}</span><span class="remove-btn" onclick="removeFileChip('${fileName}')">×</span>`;
+    
+    document.getElementById('file-chips').appendChild(chip);
+}
+
+/**
+ * チップの削除処理（グローバル公開）
+ */
+window.removeFileChip = function(fileName) {
+    selectedFiles = selectedFiles.filter(f => f !== fileName);
+    const chip = document.querySelector(`.file-chip[data-file="${fileName}"]`);
+    if (chip) chip.remove();
+}
+
+function clearFileChips() {
+    selectedFiles = [];
+    document.getElementById('file-chips').innerHTML = '';
+}
+
+// --- 入力エリアのリサイズ機能 ---
+const resizeHandle = document.getElementById('resize-handle');
+const textarea = document.getElementById('prompt');
+
+if (resizeHandle) {
+    resizeHandle.addEventListener('mousedown', initResize);
+}
+
+function initResize(e) {
+    window.addEventListener('mousemove', resize);
+    window.addEventListener('mouseup', stopResize);
+    document.body.style.userSelect = 'none'; // ドラッグ中のテキスト選択防止
+}
+
+function resize(e) {
+    // 画面下端からの距離を計算してtextareaの高さを設定
+    // 40pxはパディングやマージンの概算値
+    const newHeight = window.innerHeight - e.clientY - 40; 
+    
+    if (newHeight > 50 && newHeight < 600) {
+        textarea.style.height = newHeight + 'px';
+    }
+}
+
+function stopResize() {
+    window.removeEventListener('mousemove', resize);
+    window.removeEventListener('mouseup', stopResize);
+    document.body.style.userSelect = '';
+}
+
+/**
+ * C#側から呼び出され、直近のユーザーメッセージの内容を更新する関数
+ * ファイル展開後の内容（<details>タグ付き）を反映させるために使用します。
+ * @param {string} content - 更新後のメッセージ内容（Markdown）
+ */
+window.updateLastUserMessage = function(content) {
+    const messages = history.getElementsByClassName('message user');
+    if (messages.length > 0) {
+        const lastMsg = messages[messages.length - 1];
+        lastMsg.innerHTML = formatResponse(content);
+        // コピー機能用に原文データも更新
+        lastMsg.setAttribute('data-markdown', encodeURIComponent(content));
+    }
 }
