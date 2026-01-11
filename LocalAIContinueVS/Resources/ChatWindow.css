@@ -332,8 +332,10 @@ textarea {
     border: 1px solid #3e3e42;
     border-radius: 4px;
     outline: none;
-    resize: none;
+    resize: vertical;
     height: 50px;
+    min-height: 50px;
+    max-height: 400px;
     font-family: inherit;
     font-size: 14px;
 }

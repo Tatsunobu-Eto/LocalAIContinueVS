@@ -360,7 +360,12 @@ namespace LocalAIContinueVS
                     var parts = SplitPayload(rawMsg, ChatCommands.GetModels);
                     if (parts.Length >= 2) await FetchModelsAsync(parts[0], parts[1]);
                 }
-                // 9. 上記以外は通常のチャットメッセージとして処理
+                // 9. コピー要求のチェック
+                else if (rawMsg.StartsWith(ChatCommands.Copy))
+                {
+                    await CopyToClipboardAsync(RemovePrefix(rawMsg, ChatCommands.Copy));
+                }
+                // 10. 上記以外は通常のチャットメッセージとして処理
                 else
                 {
                     await HandleChatAsync(rawMsg);
@@ -402,10 +407,6 @@ namespace LocalAIContinueVS
                 prompt = parts[1];    // ユーザーの質問本文
             }
 
-            // ユーザーのメッセージを履歴に追加して保存
-            _chatHistory.Add(new ChatMessage { Role = "user", Content = prompt });
-            await SaveHistoryAsync();
-
             // プロンプト内の @ファイル参照 を解決して内容を展開
             string enrichedPrompt = await ResolveFileContextAsync(prompt);
 
@@ -417,11 +418,15 @@ namespace LocalAIContinueVS
                 selectedCode = selection.Text;
             }
 
-            // 選択中のコードがある場合は、文脈としてプロンプトの先頭に付与
+            // 選択中のコードがある場合は、文脈としてプロンプトの先頭に付与（折りたたみ表示）
             if (!string.IsNullOrWhiteSpace(selectedCode))
             {
-                enrichedPrompt = $"Context Code:\n```\n{selectedCode}\n```\n\nQuestion: {enrichedPrompt}";
+                enrichedPrompt = $"<details><summary>Selected Code</summary>\n\n```\n{selectedCode}\n```\n</details>\n\n{enrichedPrompt}";
             }
+
+            // ユーザーのメッセージを履歴に追加して保存（展開後の内容を保存することでUI上で折りたたみ表示させる）
+            _chatHistory.Add(new ChatMessage { Role = "user", Content = enrichedPrompt });
+            await SaveHistoryAsync();
 
             // 新しいキャンセル用トークンを作成
             _generationCts = new CancellationTokenSource();
@@ -523,8 +528,7 @@ namespace LocalAIContinueVS
             if (matches.Count == 0) return prompt;
 
             StringBuilder contextBuilder = new StringBuilder();
-            contextBuilder.AppendLine("Below are the referenced files for context:\n");
-
+            
             foreach (System.Text.RegularExpressions.Match match in matches)
             {
                 string rawMatch = match.Groups[1].Value; // 例: "Folder/File.cs"
@@ -556,14 +560,18 @@ namespace LocalAIContinueVS
                         // 現状は「同名のファイル」が見つかればそれを採用する動きになります
 
                         string content = File.ReadAllText(path);
-                        contextBuilder.AppendLine($"--- File: {rawMatch} ---");
+                        string ext = Path.GetExtension(path).TrimStart('.');
+
+                        // 折りたたみ表示形式で追加
+                        contextBuilder.AppendLine($"<details><summary>Reference: {rawMatch}</summary>\n");
+                        contextBuilder.AppendLine($"```{ext}");
                         contextBuilder.AppendLine(content);
-                        contextBuilder.AppendLine("------------------------\n");
+                        contextBuilder.AppendLine("```\n");
+                        contextBuilder.AppendLine("</details>\n");
                     }
                 }
             }
 
-            contextBuilder.AppendLine("\nUser Question:");
             contextBuilder.AppendLine(prompt);
 
             return contextBuilder.ToString();
@@ -696,8 +704,17 @@ namespace LocalAIContinueVS
             if (_dte != null)
             {
                 // 挿入後にエディタにフォーカスを戻し、自動整形を実行
-                _dte.ActiveDocument.Activate();
-                _dte.ExecuteCommand("Edit.FormatSelection");
+                try
+                {
+                    _dte.ActiveDocument.Activate();
+                    // 挿入後は選択範囲が解除されている可能性があるため、ドキュメント全体を整形
+                    _dte.ExecuteCommand("Edit.FormatDocument");
+                }
+                catch
+                {
+                    // FormatDocument が失敗した場合は FormatSelection を試行
+                    try { _dte.ExecuteCommand("Edit.FormatSelection"); } catch { }
+                }
             }
         }
 
@@ -738,7 +755,18 @@ namespace LocalAIContinueVS
                 activeProject.ProjectItems.AddFromFile(fullPath);
                 
                 // 作成したファイルを VS エディタで開く
-                _dte.ItemOperations.OpenFile(fullPath);
+                var window = _dte.ItemOperations.OpenFile(fullPath);
+
+                // 新規作成ファイルのフォーマットを実行
+                if (window != null)
+                {
+                    try
+                    {
+                        window.Activate();
+                        _dte.ExecuteCommand("Edit.FormatDocument");
+                    }
+                    catch { }
+                }
             }
             catch (Exception ex)
             {
@@ -773,6 +801,26 @@ namespace LocalAIContinueVS
             catch 
             {
                 ExecuteJs($"onModelsFetched([])");
+            }
+        }
+
+        /// <summary>
+        /// テキストをクリップボードにコピーします。
+        /// WebView2内でのコピーが制限される場合があるため、C#側で処理します。
+        /// </summary>
+        private async Task CopyToClipboardAsync(string text)
+        {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
+            try
+            {
+                if (!string.IsNullOrEmpty(text))
+                {
+                    Clipboard.SetDataObject(text, true);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Clipboard Error: {ex.Message}");
             }
         }
 
@@ -829,6 +877,7 @@ namespace LocalAIContinueVS
         public const string Apply = "APPLY:"; // ★新規追加
         public const string NewFile = "NEWFILE:";
         public const string GetModels = "GETMODELS:"; // ★新規追加
+        public const string Copy = "COPY:"; // ★新規追加
         public const string Clear = "CLEAR:";
         public const string Separator = "|||";
     }
@@ -859,6 +908,7 @@ namespace LocalAIContinueVS
             html = html.Replace("__CMD_APPLY__", ChatCommands.Apply); // ★新規追加
             html = html.Replace("__CMD_NEWFILE__", ChatCommands.NewFile);
             html = html.Replace("__CMD_GETMODELS__", ChatCommands.GetModels); // ★新規追加
+            html = html.Replace("__CMD_COPY__", ChatCommands.Copy); // ★新規追加
             html = html.Replace("__CMD_SEPARATOR__", ChatCommands.Separator);
             html = html.Replace("__CMD_CLEAR__", ChatCommands.Clear);
 
