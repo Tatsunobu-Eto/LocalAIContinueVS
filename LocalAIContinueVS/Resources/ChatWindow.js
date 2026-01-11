@@ -211,17 +211,6 @@ function onConnectionResult(success, modelName, errorMessage) {
 }
 
 /**
- * 入力欄でのエンターキー押下判定
- * Shift+Enterの場合は改行、Enterのみの場合は送信
- */
-function checkEnter(e) {
-    if (e.key === 'Enter' && !e.shiftKey) { 
-        e.preventDefault(); 
-        sendMessage(); 
-    }
-}
-
-/**
  * 生成中のUI状態を切り替える関数
  * @param {boolean} isGenerating - 生成中ならtrue
  */
@@ -586,7 +575,9 @@ function restoreHistory(historyArray) {
 
     historyArray.forEach(msg => {
         if (msg.Role === 'user') {
-            addMessage(msg.Content, 'user', false);
+            // ユーザーメッセージもMarkdown/HTMLとしてレンダリングする（<details>タグ対応のため）
+            const formatted = formatResponse(msg.Content);
+            addMessage(formatted, 'user', true);
         } else if (msg.Role === 'assistant') {
             const formatted = formatResponse(msg.Content);
             // メッセージを追加し、Markdown属性とアクションバーを設定
@@ -661,27 +652,42 @@ inputArea.addEventListener('input', function (e) {
 // キーボード操作の監視
 inputArea.addEventListener('keydown', function(e) {
     const suggestions = suggestionBox.querySelectorAll('.suggestion-item');
-    if (suggestionBox.style.display === 'block' && suggestions.length > 0) {
+    const isSuggestionVisible = suggestionBox.style.display === 'block' && suggestions.length > 0;
+
+    if (isSuggestionVisible) {
         if (e.key === 'ArrowDown') {
             e.preventDefault();
             currentSuggestionIndex++;
             if (currentSuggestionIndex >= suggestions.length) currentSuggestionIndex = 0;
             updateActiveSuggestion(suggestions);
+            return;
         } else if (e.key === 'ArrowUp') {
             e.preventDefault();
             currentSuggestionIndex--;
             if (currentSuggestionIndex < 0) currentSuggestionIndex = suggestions.length - 1;
             updateActiveSuggestion(suggestions);
+            return;
         } else if (e.key === 'Enter') {
-            if (currentSuggestionIndex >= 0 && currentSuggestionIndex < suggestions.length) {
-                e.preventDefault();
-                suggestions[currentSuggestionIndex].click(); // clickイベント発火で選択処理
+            e.preventDefault(); // 送信・改行を防ぐ
+            
+            // 選択中のものがあればそれをクリック、なければ先頭をクリック
+            const index = currentSuggestionIndex >= 0 ? currentSuggestionIndex : 0;
+            if (index < suggestions.length) {
+                suggestions[index].click();
             }
+            return;
         } else if (e.key === 'Escape') {
             hideSuggestions();
+            e.preventDefault();
+            return;
         }
     }
-    // Enterのみ（候補選択中でない）の場合は checkEnter で送信される
+
+    // 候補リストが出ていない場合、Enterのみで送信
+    if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+    }
 });
 
 function updateActiveSuggestion(suggestions) {
