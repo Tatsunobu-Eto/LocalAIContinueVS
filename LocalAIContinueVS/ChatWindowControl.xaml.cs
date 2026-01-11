@@ -28,8 +28,10 @@ namespace LocalAIContinueVS
         private LlmClient _client;
         /// <summary>Visual Studio のオートメーションオブジェクト (DTE)</summary>
         private DTE2 _dte;
+        /// <summary>選択変更イベントを監視するためのオブジェクト（GC対策で保持）</summary>
+        private EnvDTE.SelectionEvents _selectionEvents;
         /// <summary>現在選択されているプロバイダー (Ollama or LmStudio)</summary>
-        private LlmProvider _currentProvider = LlmProvider.Ollama;
+        private LlmProvider _currentProvider = LlmProvider.LmStudio;
         /// <summary>AI生成をキャンセルするためのソース</summary>
         private CancellationTokenSource _generationCts;
 
@@ -68,6 +70,13 @@ namespace LocalAIContinueVS
                 // VS のコアサービス (DTE) を取得。エディタ操作やプロジェクト参照に使用
                 _dte = ServiceProvider.GlobalProvider.GetService(typeof(DTE)) as DTE2;
 
+                // 選択変更イベントを購読し、選択フォルダが変わるたびにファイルリストを更新する
+                if (_dte != null)
+                {
+                    _selectionEvents = _dte.Events.SelectionEvents;
+                    _selectionEvents.OnChange += OnSelectionChanged;
+                }
+
                 // WebView2 のユーザーデータフォルダを一意に作成（複数インスタンス時の干渉防止）
                 string uniqueId = Guid.NewGuid().ToString();
                 string userDataFolder = Path.Combine(Path.GetTempPath(), $"LocalAIContinueVS_Temp_{uniqueId}");
@@ -77,7 +86,7 @@ namespace LocalAIContinueVS
                 await ChatWebView.EnsureCoreWebView2Async(env);
 
                 // デフォルトの接続設定
-                string initUrl = "http://localhost:11434";
+                string initUrl = "http://localhost:1234";
                 string initModel = "llama3";
 
                 // パッケージのインスタンスが存在する場合、VS のオプション設定から値を読み込む
@@ -114,6 +123,18 @@ namespace LocalAIContinueVS
         }
 
         /// <summary>
+        /// ソリューションエクスプローラーでの選択が変更された際に呼び出されます。
+        /// </summary>
+        private void OnSelectionChanged()
+        {
+            // 選択変更に合わせてファイルリストを再取得・送信
+            ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
+            {
+                await SendFileListToJsAsync();
+            }).FileAndForget("LocalAIContinueVS/OnSelectionChanged");
+        }
+
+        /// <summary>
         /// WebView2 のナビゲーション（ロード）完了時に呼び出されます。
         /// 保存された履歴の読み込みと、JavaScript 側へのファイルリスト送信を開始します。
         /// </summary>
@@ -131,31 +152,78 @@ namespace LocalAIContinueVS
             }).FileAndForget("LocalAIContinueVS/LoadHistoryAndFiles");
         }
         /// <summary>
-        /// 現在のソリューションに含まれる全ファイルのリストを再帰的に取得し、
-        /// JavaScript 側のオートコンプリート機能（@参照用）に送信します。
+        /// 現在のソリューション、または選択されたフォルダに含まれるファイルリストを取得し、
+        /// JavaScript 側のオートコンプリート機能に送信します。
         /// </summary>
         private async Task SendFileListToJsAsync()
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
 
             var fileList = new List<string>();
+            bool hasSelection = false;
 
-            // ソリューションが開かれており、プロジェクトが存在するか確認
-            if (_dte.Solution != null && _dte.Solution.Projects != null)
+            // 1. ソリューションエクスプローラーでの選択状態を確認
+            if (_dte.SelectedItems != null && _dte.SelectedItems.Count > 0)
             {
-                // ソリューション内の各プロジェクトを走査
-                foreach (Project project in _dte.Solution.Projects)
+                foreach (SelectedItem selectedItem in _dte.SelectedItems)
                 {
-                    // プロジェクト内のアイテム（ファイル/フォルダ）を再帰的にスキャン
-                    ScanProjectItems(project.ProjectItems, fileList, project.Name);
+                    // プロジェクトが選択されている場合
+                    if (selectedItem.Project != null)
+                    {
+                        ScanProjectItems(selectedItem.Project.ProjectItems, fileList, selectedItem.Project.Name);
+                        hasSelection = true;
+                    }
+                    // プロジェクト内のアイテム（フォルダなど）が選択されている場合
+                    else if (selectedItem.ProjectItem != null)
+                    {
+                        var item = selectedItem.ProjectItem;
+
+                        // フォルダであればその配下をスキャン
+                        if (IsFolder(item))
+                        {
+                            ScanProjectItems(item.ProjectItems, fileList, "");
+                            hasSelection = true;
+                        }
+                    }
+                }
+            }
+
+            // 2. 有効なフォルダ選択がなかった場合は、全ソリューションを対象にする
+            if (!hasSelection)
+            {
+                if (_dte.Solution != null && _dte.Solution.Projects != null)
+                {
+                    foreach (Project project in _dte.Solution.Projects)
+                    {
+                        ScanProjectItems(project.ProjectItems, fileList, project.Name);
+                    }
                 }
             }
 
             // 取得したファイル名リストを JSON 文字列に変換
             var json = JsonConvert.SerializeObject(fileList);
-            
+
             // JavaScript 側の updateFileList 関数を呼び出してデータを渡す
             ExecuteJs($"updateFileList({json})");
+        }
+
+        /// <summary>
+        /// ProjectItem がフォルダであるかを判定します。
+        /// </summary>
+        private bool IsFolder(ProjectItem item)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            try
+            {
+                // PhysicalFolder または VirtualFolder、または ProjectItems を持つもの
+                return (item.Kind == Constants.vsProjectItemKindPhysicalFolder ||
+                        item.Kind == Constants.vsProjectItemKindVirtualFolder ||
+                        item.Kind == "{6BB5F8EF-4483-11D3-8BDC-00C04F688DEC}"); // PhysicalFolder GUID
+            }
+            catch
+            {
+                return false;
+            }
         }
         /// <summary>
         /// プロジェクト内のアイテム（ファイル、フォルダ、サブプロジェクト）を再帰的にスキャンし、
@@ -183,7 +251,11 @@ namespace LocalAIContinueVS
                 // 実ファイルが存在する場合のみリストに追加
                 if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
                 {
-                    fileList.Add(item.Name);
+                    // ユーザー要望により .cs ファイルのみを対象とする
+                    if (Path.GetExtension(filePath).Equals(".cs", StringComparison.OrdinalIgnoreCase))
+                    {
+                        fileList.Add(item.Name);
+                    }
                 }
 
                 // --- 2. 再帰的なフォルダ探索 ---
@@ -282,7 +354,13 @@ namespace LocalAIContinueVS
                     // ファイル名と内容が揃っている場合に作成実行
                     if (parts.Length >= 2) await CreateNewFileAsync(parts[0], parts[1]);
                 }
-                // 8. 上記以外は通常のチャットメッセージとして処理
+                // 8. モデル一覧取得要求のチェック
+                else if (rawMsg.StartsWith(ChatCommands.GetModels))
+                {
+                    var parts = SplitPayload(rawMsg, ChatCommands.GetModels);
+                    if (parts.Length >= 2) await FetchModelsAsync(parts[0], parts[1]);
+                }
+                // 9. 上記以外は通常のチャットメッセージとして処理
                 else
                 {
                     await HandleChatAsync(rawMsg);
@@ -669,6 +747,35 @@ namespace LocalAIContinueVS
             }
         }
 
+        /// <summary>
+        /// 指定されたプロバイダーとURLを使用して、利用可能なモデル一覧を取得し JS に送信します。
+        /// </summary>
+        private async Task FetchModelsAsync(string providerStr, string url)
+        {
+            try
+            {
+                LlmProvider provider = (providerStr == "lmstudio") ? LlmProvider.LmStudio : LlmProvider.Ollama;
+                
+                // URL検証
+                if (!Uri.TryCreate(url, UriKind.Absolute, out Uri _))
+                {
+                    ExecuteJs($"onModelsFetched([])");
+                    return;
+                }
+
+                // 一時クライアントを作成してモデル取得
+                var tempClient = new LlmClient(url);
+                var models = await tempClient.GetModelsAsync(provider);
+                
+                var json = JsonConvert.SerializeObject(models);
+                ExecuteJs($"onModelsFetched({json})");
+            }
+            catch 
+            {
+                ExecuteJs($"onModelsFetched([])");
+            }
+        }
+
         #endregion
 
         #region Helpers
@@ -721,6 +828,7 @@ namespace LocalAIContinueVS
         public const string Replace = "REPLACE:";
         public const string Apply = "APPLY:"; // ★新規追加
         public const string NewFile = "NEWFILE:";
+        public const string GetModels = "GETMODELS:"; // ★新規追加
         public const string Clear = "CLEAR:";
         public const string Separator = "|||";
     }
@@ -750,6 +858,7 @@ namespace LocalAIContinueVS
             html = html.Replace("__CMD_REPLACE__", ChatCommands.Replace);
             html = html.Replace("__CMD_APPLY__", ChatCommands.Apply); // ★新規追加
             html = html.Replace("__CMD_NEWFILE__", ChatCommands.NewFile);
+            html = html.Replace("__CMD_GETMODELS__", ChatCommands.GetModels); // ★新規追加
             html = html.Replace("__CMD_SEPARATOR__", ChatCommands.Separator);
             html = html.Replace("__CMD_CLEAR__", ChatCommands.Clear);
 

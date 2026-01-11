@@ -70,6 +70,57 @@ namespace LocalAIContinueVS
         }
 
         /// <summary>
+        /// サーバーから利用可能なモデルの一覧を取得します。
+        /// </summary>
+        public async Task<List<string>> GetModelsAsync(LlmProvider provider)
+        {
+            var models = new List<string>();
+            try
+            {
+                string path = (provider == LlmProvider.Ollama) ? "/api/tags" : "/v1/models";
+                if (provider == LlmProvider.LmStudio && BaseUrl.EndsWith("/v1"))
+                {
+                    path = "v1/models";
+                }
+
+                using (var response = await _httpClient.GetAsync(path))
+                {
+                    if (!response.IsSuccessStatusCode) return models;
+
+                    var jsonStr = await response.Content.ReadAsStringAsync();
+                    var json = JObject.Parse(jsonStr);
+
+                    if (provider == LlmProvider.Ollama)
+                    {
+                        var list = json["models"] as JArray;
+                        if (list != null)
+                        {
+                            foreach (var item in list)
+                            {
+                                var name = item["name"]?.ToString();
+                                if (!string.IsNullOrEmpty(name)) models.Add(name);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        var list = json["data"] as JArray;
+                        if (list != null)
+                        {
+                            foreach (var item in list)
+                            {
+                                var id = item["id"]?.ToString();
+                                if (!string.IsNullOrEmpty(id)) models.Add(id);
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return models;
+        }
+
+        /// <summary>
         /// サーバーへの接続確認テストを行います。
         /// </summary>
         /// <param name="provider">プロバイダーの種類</param>

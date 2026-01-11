@@ -12,6 +12,7 @@ const CMD_INSERT = "__CMD_INSERT__";
 const CMD_REPLACE = "__CMD_REPLACE__";
 const CMD_APPLY = "__CMD_APPLY__"; // ★新規追加
 const CMD_NEWFILE = "__CMD_NEWFILE__";
+const CMD_GETMODELS = "__CMD_GETMODELS__";
 const CMD_SEPARATOR = "__CMD_SEPARATOR__";
 const CMD_CLEAR = "__CMD_CLEAR__";
 
@@ -30,7 +31,74 @@ function updateDefaultPort() {
     } else {
         if (urlInput.value.includes('1234')) urlInput.value = 'http://localhost:11434';
     }
+    refreshModels();
 }
+
+window.refreshModels = function() {
+    const provider = document.getElementById('config-provider').value;
+    const url = document.getElementById('config-url').value;
+    const btn = document.querySelector('button[title="Refresh Models"]');
+    
+    if (btn) {
+        btn.disabled = true;
+        // 回転アニメーションなどをCSSでつけても良いが、まずはdisableのみ
+        btn.innerText = '...';
+    }
+
+    if (provider && url) {
+        window.chrome.webview.postMessage(CMD_GETMODELS + provider + CMD_SEPARATOR + url);
+    } else {
+        if(btn) {
+             btn.disabled = false;
+             btn.innerText = '↻';
+        }
+    }
+}
+
+window.onModelsFetched = function(models) {
+    const select = document.getElementById('config-model');
+    const currentVal = select.value;
+    
+    // リフレッシュボタンの状態復帰
+    const btn = document.querySelector('button[title="Refresh Models"]');
+    if (btn) {
+        btn.disabled = false;
+        btn.innerText = '↻';
+    }
+
+    select.innerHTML = '';
+    
+    if (!models || models.length === 0) {
+        const opt = document.createElement('option');
+        opt.text = "No models found";
+        select.add(opt);
+        // 現在の値を保持するフォールバック
+        if(currentVal && currentVal !== "No models found") {
+             const keepOpt = document.createElement('option');
+             keepOpt.value = currentVal;
+             keepOpt.text = currentVal + " (Current)";
+             select.add(keepOpt);
+             select.value = currentVal;
+        }
+        return;
+    }
+
+    models.forEach(m => {
+        const opt = document.createElement('option');
+        opt.value = m;
+        opt.text = m;
+        select.add(opt);
+    });
+
+    if (models.includes(currentVal)) {
+        select.value = currentVal;
+    } else if (models.length > 0) {
+        select.selectedIndex = 0;
+    }
+}
+
+// URL入力欄からフォーカスが外れたらモデル更新
+document.getElementById('config-url').addEventListener('blur', refreshModels);
 
 function tryConnect() {
     const provider = document.getElementById('config-provider').value;
@@ -231,13 +299,16 @@ function createFile(btn) {
     const code = getCodeFromBtn(btn);
     if (code) {
         const defaultName = 'NewFile_' + Date.now() + '.cs';
-        let fileName = defaultName;
+        let fileName = null;
         try {
-            const inputName = prompt('Filename:', defaultName);
-            if (inputName) fileName = inputName;
+            // キャンセル時は null が返る
+            fileName = prompt('Filename:', defaultName);
         } catch (e) { }
 
-        window.chrome.webview.postMessage(CMD_NEWFILE + fileName + CMD_SEPARATOR + code);
+        // キャンセルされた場合(null)は何もしない
+        if (fileName) {
+            window.chrome.webview.postMessage(CMD_NEWFILE + fileName + CMD_SEPARATOR + code);
+        }
     }
 }
 
