@@ -17,8 +17,8 @@
         <div class='form-group'>
             <label>Provider Type</label>
             <select id='config-provider' onchange='updateDefaultPort()'>
-                <option value='ollama' selected>Ollama</option>
-                <option value='lmstudio'>LM Studio (OpenAI Compatible)</option>
+                <option value='ollama'>Ollama</option>
+                <option value='lmstudio' selected>LM Studio (OpenAI Compatible)</option>
             </select>
         </div>
         <div class='form-group'>
@@ -27,7 +27,12 @@
         </div>
         <div class='form-group'>
             <label>Model Name</label>
-            <input type='text' id='config-model' value='__INIT_MODEL__' placeholder='e.g. llama3, mistral' />
+            <div style="display: flex; gap: 5px;">
+                <select id='config-model' style="flex-grow: 1;">
+                    <option value='__INIT_MODEL__'>__INIT_MODEL__</option>
+                </select>
+                <button type="button" onclick="refreshModels()" style="width: 30px; padding: 0;" title="Refresh Models">↻</button>
+            </div>
         </div>
         <div id='error-msg'></div>
         <button class='btn-primary' id='connect-btn' onclick='tryConnect()'>Connect & Start</button>
@@ -46,10 +51,12 @@
         </div>
         <div id='chat-history'><div class='message ai'>Connected. Ask me anything about your code.</div></div>
         <div id='input-container'>
+            <div id="resize-handle"></div>
+            <div id="file-chips"></div>
             <div id="suggestion-box" class="suggestion-box"></div>
             <div id='stream-status'>Ready</div>
             <div id='input-area'>
-                <textarea id='prompt' placeholder='Ask AI or Request Refactoring...' onkeydown='checkEnter(event)'></textarea>
+                <textarea id='prompt' placeholder='Ask AI or Request Refactoring...'></textarea>
                 <button id='send-btn' class='chat-btn' onclick='sendMessage()'>Send</button>
                 <button id='stop-btn' class='chat-btn' onclick='cancelGeneration()'>Stop</button>
             </div>

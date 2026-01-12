@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
     <Metadata>
-        <Identity Id="LocalAIContinueVS.2ebb4351-7ac1-4870-b9ca-57aac7935ddf" Version="1.1" Language="ja-JP" Publisher="Company" />
-        <DisplayName>LocalAIContinueVS</DisplayName>
-        <Description xml:space="preserve">Empty VSIX Project.</Description>
+        <Identity Id="LocalAIAssistantVS.2ebb4351-7ac1-4870-b9ca-57aac7935ddf" Version="1.0" Language="ja-JP" Publisher="Local AI Assistant" />
+        <DisplayName>Local AI Assistant</DisplayName>
+        <Description xml:space="preserve">Visual Studio内でローカルLLM (Ollama, LM Studioなど) を直接利用可能にする拡張機能。プライバシーを保ちつつ、コード生成、リファクタリング、解説をローカル環境で完結させます。</Description>
+        <MoreInfo>https://github.com/Tatsunobu-Eto/LocalAIContinueVS</MoreInfo>
+        <GettingStartedGuide>https://github.com/Tatsunobu-Eto/LocalAIContinueVS#セットアップと使用方法</GettingStartedGuide>
+        <Icon>LocalAi.png</Icon>
+        <Tags>AI, LLM, Local, Code Generation, Refactoring, Chat, Ollama, LM Studio, Visual Studio Extension</Tags>
     </Metadata>
     <Installation>
         <InstallationTarget Id="Microsoft.VisualStudio.Community" Version="[17.0, 18.0)">

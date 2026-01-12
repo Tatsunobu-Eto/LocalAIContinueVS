@@ -35,6 +35,7 @@
     <DefineConstants>DEBUG;TRACE</DefineConstants>
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
+    <DeployExtension>False</DeployExtension>
   </PropertyGroup>
   <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
     <DebugType>pdbonly</DebugType>
@@ -51,6 +52,8 @@
       <DependentUpon>ChatWindowControl.xaml</DependentUpon>
       <Generator>MSBuild:Compile</Generator>
     </Compile>
+    <Compile Include="Helpers\ChatHistoryManager.cs" />
+    <Compile Include="Helpers\ProjectContextManager.cs" />
     <Compile Include="EditorHelper.cs" />
     <Compile Include="GeneralOptions.cs">
       <SubType>Component</SubType>
@@ -119,8 +122,18 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Resources\ChatWindow.css" />
-    <EmbeddedResource Include="Resources\ChatWindow.html" />
-    <EmbeddedResource Include="Resources\ChatWindow.js" />
+    <Content Include="LocalAi.png">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
+    <Content Include="Resources\ChatWindow.html">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      <IncludeInVSIX>true</IncludeInVSIX>
+    </Content>
+    <EmbeddedResource Include="Resources\ChatWindow.Core.js" />
+    <EmbeddedResource Include="Resources\ChatWindow.UI.js" />
+    <EmbeddedResource Include="Resources\ChatWindow.View.js" />
+    <EmbeddedResource Include="Resources\ChatWindow.Suggestion.js" />
     <EmbeddedResource Include="Resources\marked.min.js" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
