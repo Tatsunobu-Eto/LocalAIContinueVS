@@ -12,9 +12,6 @@ using System.Windows;
 namespace LocalAIContinueVS
 {
     /// <summary>
-    /// 高速なエディタ操作を提供するヘルパークラス
-    /// </summary>
-    /// <summary>
     /// Visual Studio のエディタ操作を支援するヘルパークラスです。
     /// テキストの挿入、選択範囲の取得、差分表示などの機能を提供します。
     /// </summary>
