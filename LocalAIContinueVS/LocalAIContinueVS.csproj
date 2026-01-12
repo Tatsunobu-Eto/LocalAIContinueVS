@@ -122,11 +122,11 @@
     </VSCTCompile>
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Resources\ChatWindow.css" />
-    <Content Include="LocalAi.png">
+    <Content Include="LoaclAi.png">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
       <IncludeInVSIX>true</IncludeInVSIX>
     </Content>
+    <EmbeddedResource Include="Resources\ChatWindow.css" />
     <EmbeddedResource Include="Resources\ChatWindow.html" />
     <EmbeddedResource Include="Resources\ChatWindow.Core.js" />
     <EmbeddedResource Include="Resources\ChatWindow.UI.js" />
