@@ -26,5 +26,12 @@ namespace LocalAIContinueVS
         [Description("チャットに使用するモデル名 (例: gemma3:1b, mistral)")]
         [DefaultValue("gemma3:1b")]
         public string ChatModel { get; set; } = "gemma3:1b";
+
+        /// <summary>
+        /// システムプロンプト。
+        /// チャットウィンドウ内でのみ設定可能とするため、Browsable(false) に設定します。
+        /// </summary>
+        [Browsable(false)]
+        public string SystemPrompt { get; set; } = "You are an expert coding assistant integrated into Visual Studio. Provide concise, correct code snippets. When asked to refactor, output only the improved code block if possible.";
     }
 }

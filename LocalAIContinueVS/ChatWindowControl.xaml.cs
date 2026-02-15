@@ -103,6 +103,7 @@ namespace LocalAIContinueVS
                 // デフォルトの設定値
                 string initUrl = "http://localhost:1234";
                 string initModel = "llama3";
+                string initSystemPrompt = "You are an expert coding assistant integrated into Visual Studio. Provide concise, correct code snippets. When asked to refactor, output only the improved code block if possible.";
 
                 // Visual Studio のオプションページ設定があれば読み込む
                 if (LocalAIContinueVSPackage.Instance != null)
@@ -112,6 +113,7 @@ namespace LocalAIContinueVS
                         var options = (GeneralOptions)LocalAIContinueVSPackage.Instance.GetDialogPage(typeof(GeneralOptions));
                         if (!string.IsNullOrEmpty(options.BaseUrl)) initUrl = options.BaseUrl;
                         if (!string.IsNullOrEmpty(options.ChatModel)) initModel = options.ChatModel;
+                        if (!string.IsNullOrEmpty(options.SystemPrompt)) initSystemPrompt = options.SystemPrompt;
                     }
                     catch { }
                 }
@@ -120,7 +122,7 @@ namespace LocalAIContinueVS
                 ChatWebView.CoreWebView2.NavigationCompleted += CoreWebView2_NavigationCompleted;
                 
                 // HTMLコンテンツの生成とナビゲーション
-                ChatWebView.NavigateToString(ChatUiGenerator.GetHtml(initUrl, initModel));
+                ChatWebView.NavigateToString(ChatUiGenerator.GetHtml(initUrl, initModel, initSystemPrompt));
                 
                 // JSからのメッセージ受信イベント
                 ChatWebView.CoreWebView2.WebMessageReceived += CoreWebView2_WebMessageReceived;
@@ -217,11 +219,19 @@ namespace LocalAIContinueVS
                     await ClearHistoryAsync();
                     return;
                 }
-                // 3. 接続処理 ("CONNECT:Provider|||Url|||Model")
+                // 3. 接続処理 ("CONNECT:Provider|||Url|||Model|||SystemPrompt")
                 if (rawMsg.StartsWith(ChatCommands.Connect))
                 {
                     var parts = SplitPayload(rawMsg, ChatCommands.Connect);
-                    if (parts.Length >= 3) await CheckConnectionAsync(parts[0], parts[1], parts[2]);
+                    if (parts.Length >= 4)
+                    {
+                        await CheckConnectionAsync(parts[0], parts[1], parts[2], parts[3]);
+                    }
+                    else if (parts.Length >= 3)
+                    {
+                        // 後方互換性のため、SystemPromptがない場合も対応
+                        await CheckConnectionAsync(parts[0], parts[1], parts[2], null);
+                    }
                 }
                 // 4. コード挿入 ("INSERT:Code...")
                 else if (rawMsg.StartsWith(ChatCommands.Insert))
@@ -296,6 +306,20 @@ namespace LocalAIContinueVS
                 prompt = parts[1];
             }
 
+            string systemPrompt = "You are an expert coding assistant integrated into Visual Studio. Provide concise, correct code snippets. When asked to refactor, output only the improved code block if possible.";
+            if (LocalAIContinueVSPackage.Instance != null)
+            {
+                try
+                {
+                    var options = (GeneralOptions)LocalAIContinueVSPackage.Instance.GetDialogPage(typeof(GeneralOptions));
+                    if (!string.IsNullOrEmpty(options.SystemPrompt))
+                    {
+                        systemPrompt = options.SystemPrompt;
+                    }
+                }
+                catch { }
+            }
+
             // ProjectManager を使用してコンテキスト（@ファイル名）を解決・展開
             string enrichedPrompt = prompt;
             if (_projectManager != null)
@@ -348,6 +372,7 @@ namespace LocalAIContinueVS
                     await _client.ChatStreamAsync(
                        _currentProvider,
                        modelName,
+                       systemPrompt,
                        enrichedPrompt,
                        _chatHistory,
                        (chunk) =>
@@ -450,7 +475,8 @@ namespace LocalAIContinueVS
         /// <param name="providerStr">プロバイダー名文字列 ("ollama" or "lmstudio")</param>
         /// <param name="url">接続先URL</param>
         /// <param name="model">モデル名</param>
-        private async Task CheckConnectionAsync(string providerStr, string url, string model)
+        /// <param name="systemPrompt">システムプロンプト（nullの場合は更新しない）</param>
+        private async Task CheckConnectionAsync(string providerStr, string url, string model, string systemPrompt)
         {
             try
             {
@@ -469,6 +495,21 @@ namespace LocalAIContinueVS
                 {
                     _client = tempClient;
                     _currentProvider = provider;
+
+                    // システムプロンプトの保存
+                    if (systemPrompt != null && LocalAIContinueVSPackage.Instance != null)
+                    {
+                        try
+                        {
+                            var options = (GeneralOptions)LocalAIContinueVSPackage.Instance.GetDialogPage(typeof(GeneralOptions));
+                            options.BaseUrl = url;
+                            options.ChatModel = model;
+                            options.SystemPrompt = systemPrompt;
+                            options.SaveSettingsToStorage();
+                        }
+                        catch { }
+                    }
+
                     ExecuteJs($"onConnectionResult(true, '{model}')");
                 }
                 else
@@ -672,9 +713,9 @@ namespace LocalAIContinueVS
     internal static class ChatUiGenerator
     {
         /// <summary>
-        /// 初期化パラメータ（URL、モデル名）を埋め込んだ完全なHTML文字列を生成します。
+        /// 初期化パラメータ（URL、モデル名、システムプロンプト）を埋め込んだ完全なHTML文字列を生成します。
         /// </summary>
-        public static string GetHtml(string initUrl, string initModel)
+        public static string GetHtml(string initUrl, string initModel, string initSystemPrompt)
         {
             var assembly = Assembly.GetExecutingAssembly();
             string resourceNamespace = "LocalAIContinueVS.Resources";
@@ -699,6 +740,9 @@ namespace LocalAIContinueVS
 
             html = html.Replace("__INIT_URL__", initUrl);
             html = html.Replace("__INIT_MODEL__", initModel);
+            // JS文字列として安全に埋め込むためにエスケープ処理が必要だが、
+            // 簡易的にHTMLエンコードしてtextareaに埋め込む形を想定
+            html = html.Replace("__INIT_SYSTEM_PROMPT__", System.Web.HttpUtility.HtmlEncode(initSystemPrompt));
 
             // コマンド定数の埋め込み
             html = html.Replace("__CMD_CONNECT__", ChatCommands.Connect);
