@@ -165,16 +165,12 @@ namespace LocalAIContinueVS
         public async Task ChatStreamAsync(
             LlmProvider provider,
             string model,
+            string systemPrompt,
             string currentEnrichedPrompt,
             List<ChatMessage> history,
             Action<string> onChunkReceived,
             CancellationToken cancellationToken = default(CancellationToken))
         {
-            // システムプロンプト
-            var systemPrompt = "You are an expert coding assistant integrated into Visual Studio. " +
-                               "Provide concise, correct code snippets. " +
-                               "When asked to refactor, output only the improved code block if possible.";
-
             string jsonRequestBody;
             string endpoint;
 

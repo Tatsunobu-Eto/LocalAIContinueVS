@@ -117,6 +117,7 @@ function tryConnect() {
     const provider = document.getElementById('config-provider').value;
     const url = document.getElementById('config-url').value;
     const model = document.getElementById('config-model').value;
+    const systemPrompt = document.getElementById('config-system-prompt').value;
     const btn = document.getElementById('connect-btn');
 
     if (!url || !model) { 
@@ -128,7 +129,7 @@ function tryConnect() {
     document.getElementById('error-msg').innerText = '';
     btn.disabled = true; btn.innerText = 'Connecting...';
     
-    window.chrome.webview.postMessage(CMD_CONNECT + provider + CMD_SEPARATOR + url + CMD_SEPARATOR + model);
+    window.chrome.webview.postMessage(CMD_CONNECT + provider + CMD_SEPARATOR + url + CMD_SEPARATOR + model + CMD_SEPARATOR + systemPrompt);
 }
 
 /**
